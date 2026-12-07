@@ -823,7 +823,9 @@ func selfSignedCert(t *testing.T, host string) (tls.Certificate, []byte, []byte)
 		NotBefore:    time.Now(),
 		NotAfter:     time.Now().Add(10 * time.Minute),
 		IsCA:         true,
-		DNSNames:     []string{host},
+	}
+	if host != "" {
+		tmpl.DNSNames = []string{host}
 	}
 
 	b, err = x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, privKey.Public(), privKey)
