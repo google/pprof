@@ -974,21 +974,54 @@ func ParseProcMaps(rd io.Reader) ([]*Mapping, error) {
 	return parseProcMapsFromScanner(s)
 }
 
+// Limits on $attr substitution in parseProcMapsFromScanner. Real memory maps
+// define one or two short attributes, such as a build directory prefix.
+// Without limits, many attr=value lines cause quadratic strings.NewReplacer
+// rebuilds, and chained or repeated $attr references turn a small input into
+// gigabytes of text to parse and keep.
+//
+// Reaching a limit is not an error. Definitions after the first
+// maxProcMapsAttrs are ignored. A line is left unexpanded when its
+// substitutions could add more than what remains of the
+// maxProcMapsAttrGrowth bytes allowed for the whole memory map, so a later
+// line that needs less may still be expanded.
+const (
+	maxProcMapsAttrs      = 64
+	maxProcMapsAttrGrowth = 4 << 20
+)
+
 func parseProcMapsFromScanner(s *bufio.Scanner) ([]*Mapping, error) {
 	var mapping []*Mapping
 
-	var attrs []string
 	const delimiter = "="
-	r := strings.NewReplacer()
+	var (
+		attrs     []string
+		r         *strings.Replacer
+		maxValLen int
+	)
+	budget := maxProcMapsAttrGrowth
 	for s.Scan() {
-		line := r.Replace(removeLoggingInfo(s.Text()))
+		line := removeLoggingInfo(s.Text())
+		if n := strings.Count(line, "$"); n > 0 && r != nil {
+			// Each substitution starts at a '$' and adds at most maxValLen
+			// bytes. The estimate also counts '$' that start no attr.
+			if maxValLen == 0 || n <= budget/maxValLen {
+				expanded := r.Replace(line)
+				budget -= max(len(expanded)-len(line), 0)
+				line = expanded
+			}
+		}
 		m, err := parseMappingEntry(line)
 		if err != nil {
 			if err == errUnrecognized {
 				// Recognize assignments of the form: attr=value, and replace
 				// $attr with value on subsequent mappings.
-				if attr := strings.SplitN(line, delimiter, 2); len(attr) == 2 {
-					attrs = append(attrs, "$"+strings.TrimSpace(attr[0]), strings.TrimSpace(attr[1]))
+				if attr := strings.SplitN(line, delimiter, 2); len(attr) == 2 && len(attrs) < maxProcMapsAttrs*2 {
+					val := strings.TrimSpace(attr[1])
+					attrs = append(attrs, "$"+strings.TrimSpace(attr[0]), val)
+					if len(val) > maxValLen {
+						maxValLen = len(val)
+					}
 					r = strings.NewReplacer(attrs...)
 				}
 				// Ignore any unrecognized entries

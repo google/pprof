@@ -319,3 +319,97 @@ sub/dir-ect_o.ry profile: total 999
 		})
 	}
 }
+
+// procMapsFiles returns the File of every mapping ParseProcMaps finds in in.
+func procMapsFiles(t *testing.T, in string) []string {
+	t.Helper()
+	mappings, err := ParseProcMaps(strings.NewReader(in))
+	if err != nil {
+		t.Fatalf("ParseProcMaps() failed: %v", err)
+	}
+	var files []string
+	for _, m := range mappings {
+		files = append(files, m.File)
+	}
+	return files
+}
+
+func TestParseProcMapsAttrs(t *testing.T) {
+	var defs strings.Builder
+	for i := 1; i <= maxProcMapsAttrs+1; i++ {
+		fmt.Fprintf(&defs, "k%04d=/lib/v%04d\n", i, i)
+	}
+	lastKey := fmt.Sprintf("$k%04d", maxProcMapsAttrs)
+	ignoredKey := fmt.Sprintf("$k%04d", maxProcMapsAttrs+1)
+
+	for _, tc := range []struct {
+		name string
+		in   string
+		want []string
+	}{{
+		name: "chained",
+		in:   "root=/opt/app\nbin=$root/bin\n1000-2000 $bin/prog\n",
+		want: []string{"/opt/app/bin/prog"},
+	}, {
+		name: "repeated",
+		in:   "a=/x\n1000-2000 $a$a$a\n",
+		want: []string{"/x/x/x"},
+	}, {
+		name: "empty_value",
+		in:   "e=\n1000-2000 /lib$e/prog\n",
+		want: []string{"/lib/prog"},
+	}, {
+		name: "undefined",
+		in:   "1000-2000 /lib/$a\n",
+		want: []string{"/lib/$a"},
+	}, {
+		name: "definitions_past_limit_ignored",
+		in:   defs.String() + "1000-2000 " + lastKey + "\n2000-3000 " + ignoredKey + "\n",
+		want: []string{fmt.Sprintf("/lib/v%04d", maxProcMapsAttrs), ignoredKey},
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := procMapsFiles(t, tc.in); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ParseProcMaps() files = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseProcMapsAttrGrowthLimit(t *testing.T) {
+	const ref = "$big"
+	val := "/lib/" + strings.Repeat("z", 1000)
+	// A line is expanded while the remaining budget covers one more value.
+	wantExpanded := (maxProcMapsAttrGrowth-len(val))/(len(val)-len(ref)) + 1
+	lines := wantExpanded + 10
+	got := procMapsFiles(t, "big="+val+"\n"+strings.Repeat("1000-2000 "+ref+"\n", lines))
+	if len(got) != lines {
+		t.Fatalf("ParseProcMaps() returned %d mappings, want %d", len(got), lines)
+	}
+	for i, file := range got {
+		want := val
+		if i >= wantExpanded {
+			want = ref
+		}
+		if file != want {
+			t.Fatalf("ParseProcMaps() mapping %d of %d: File has %d bytes, want %d", i, lines, len(file), len(want))
+		}
+	}
+}
+
+func TestParseProcMapsAttrDoubling(t *testing.T) {
+	var in strings.Builder
+	in.WriteString("v00=" + strings.Repeat("z", 16) + "\n")
+	level := 0
+	for size := 16; size <= 2*maxProcMapsAttrGrowth; size *= 2 {
+		level++
+		fmt.Fprintf(&in, "v%02d=$v%02d$v%02d\n", level, level-1, level-1)
+	}
+	file := fmt.Sprintf("/lib/$v%02d", level)
+	got := procMapsFiles(t, in.String()+"1000-2000 "+file+"\n")
+	if len(got) != 1 {
+		t.Fatalf("ParseProcMaps() returned %d mappings, want 1", len(got))
+	}
+	if limit := maxProcMapsAttrGrowth + len(file); len(got[0]) > limit {
+		t.Errorf("ParseProcMaps() File has %d bytes, want at most %d", len(got[0]), limit)
+	}
+}
