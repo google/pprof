@@ -877,6 +877,11 @@ func TestSaveProfileSanitizesSampleType(t *testing.T) {
 			sampleType: "cpu-samples",
 			wantFile:   "pprof.cpu-samples.001.pb.gz",
 		},
+		{
+			name:       "non-ASCII letter",
+			sampleType: "λ_cpu",
+			wantFile:   "pprof.λ_cpu.001.pb.gz",
+		},
 	}
 
 	for _, tc := range tests {
