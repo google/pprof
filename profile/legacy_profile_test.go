@@ -319,3 +319,28 @@ sub/dir-ect_o.ry profile: total 999
 		})
 	}
 }
+
+func TestParseProcMapsIgnoresAttrs(t *testing.T) {
+	var in strings.Builder
+	in.WriteString("source=/home\n")
+	in.WriteString("v00=" + strings.Repeat("z", 16) + "\n")
+	const levels = 18
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&in, "v%02d=$v%02d$v%02d\n", i, i-1, i-1)
+	}
+	in.WriteString("1000-2000 $source/prog\n")
+	fmt.Fprintf(&in, "2000-3000 /lib/$v%02d\n", levels)
+
+	got, err := ParseProcMaps(strings.NewReader(in.String()))
+	if err != nil {
+		t.Fatalf("ParseProcMaps() failed: %v", err)
+	}
+	var gotFiles []string
+	for _, m := range got {
+		gotFiles = append(gotFiles, m.File)
+	}
+	wantFiles := []string{"$source/prog", fmt.Sprintf("/lib/$v%02d", levels)}
+	if !reflect.DeepEqual(gotFiles, wantFiles) {
+		t.Errorf("ParseProcMaps() files = %q, want %q", gotFiles, wantFiles)
+	}
+}
