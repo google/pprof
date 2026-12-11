@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/pprof/internal/measurement"
 	"github.com/google/pprof/internal/plugin"
@@ -104,8 +105,16 @@ func fetchProfiles(s *source, o *plugin.Options) (*profile.Profile, error) {
 		if len(p.Mapping) > 0 && p.Mapping[0].File != "" {
 			prefix += filepath.Base(p.Mapping[0].File) + "."
 		}
+		// Sanitize SampleType.Type so remote profiles cannot
+		// traverse outside dir via path separators or "..".
+		sanitize := func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' {
+				return r
+			}
+			return '_'
+		}
 		for _, s := range p.SampleType {
-			prefix += s.Type + "."
+			prefix += strings.Map(sanitize, s.Type) + "."
 		}
 
 		tempFile, err := newTempFile(dir, prefix, ".pb.gz")
