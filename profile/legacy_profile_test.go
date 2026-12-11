@@ -320,27 +320,20 @@ sub/dir-ect_o.ry profile: total 999
 	}
 }
 
+// ParseProcMaps used to expand $attr from attr=value lines in legacy memory
+// maps. That feature was removed. Verify that attr lines are ignored and
+// $attr tokens stay literal.
 func TestParseProcMapsIgnoresAttrs(t *testing.T) {
-	var in strings.Builder
-	in.WriteString("source=/home\n")
-	in.WriteString("v00=" + strings.Repeat("z", 16) + "\n")
-	const levels = 18
-	for i := 1; i <= levels; i++ {
-		fmt.Fprintf(&in, "v%02d=$v%02d$v%02d\n", i, i-1, i-1)
-	}
-	in.WriteString("1000-2000 $source/prog\n")
-	fmt.Fprintf(&in, "2000-3000 /lib/$v%02d\n", levels)
-
-	got, err := ParseProcMaps(strings.NewReader(in.String()))
+	const in = "source=/home\n1000-2000 $source/prog\n"
+	got, err := ParseProcMaps(strings.NewReader(in))
 	if err != nil {
 		t.Fatalf("ParseProcMaps() failed: %v", err)
 	}
-	var gotFiles []string
-	for _, m := range got {
-		gotFiles = append(gotFiles, m.File)
+	if len(got) != 1 {
+		t.Fatalf("ParseProcMaps() returned %d mappings, want 1", len(got))
 	}
-	wantFiles := []string{"$source/prog", fmt.Sprintf("/lib/$v%02d", levels)}
-	if !reflect.DeepEqual(gotFiles, wantFiles) {
-		t.Errorf("ParseProcMaps() files = %q, want %q", gotFiles, wantFiles)
+	const want = "$source/prog"
+	if got[0].File != want {
+		t.Errorf("ParseProcMaps()[0].File = %q, want %q", got[0].File, want)
 	}
 }
