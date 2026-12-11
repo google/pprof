@@ -840,3 +840,92 @@ func selfSignedCert(t *testing.T, host string) (tls.Certificate, []byte, []byte)
 	}
 	return cert, bc, bk
 }
+
+type staticProfileFetcher struct {
+	p   *profile.Profile
+	src string
+}
+
+func (f staticProfileFetcher) Fetch(string, time.Duration, time.Duration) (*profile.Profile, string, error) {
+	return f.p, f.src, nil
+}
+
+func TestSaveProfileSanitizesSampleType(t *testing.T) {
+	const remoteURL = "http://example.com/debug/pprof/profile"
+	tests := []struct {
+		name       string
+		sampleType string
+		wantFile   string
+	}{
+		{
+			name:       "unix traversal",
+			sampleType: "/../../escape",
+			wantFile:   "pprof._______escape.001.pb.gz",
+		},
+		{
+			name:       "windows traversal",
+			sampleType: `..\..\escape`,
+			wantFile:   "pprof.______escape.001.pb.gz",
+		},
+		{
+			name:       "normal underscore",
+			sampleType: "alloc_space",
+			wantFile:   "pprof.alloc_space.001.pb.gz",
+		},
+		{
+			name:       "normal hyphen",
+			sampleType: "cpu-samples",
+			wantFile:   "pprof.cpu-samples.001.pb.gz",
+		},
+		{
+			name:       "non-ASCII letter",
+			sampleType: "λ_cpu",
+			wantFile:   "pprof.λ_cpu.001.pb.gz",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "a", "b", "pprof")
+			t.Setenv("PPROF_TMPDIR", dir)
+
+			p := &profile.Profile{
+				SampleType: []*profile.ValueType{{Type: tc.sampleType, Unit: "count"}},
+			}
+			ui := &proftest.TestUI{T: t, AllowRx: "Saved profile in"}
+			obj := testObj{root}
+			o := &plugin.Options{
+				Fetch: staticProfileFetcher{p: p, src: remoteURL},
+				Obj:   obj,
+				UI:    ui,
+				Sym:   &symbolizer.Symbolizer{Obj: obj, UI: ui},
+			}
+			s := &source{
+				Sources:   []string{remoteURL},
+				Symbolize: "none",
+			}
+			if _, err := fetchProfiles(s, o); err != nil {
+				t.Fatalf("fetchProfiles() got error %v, want nil", err)
+			}
+
+			var created []string
+			err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !d.IsDir() {
+					created = append(created, path)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("WalkDir(%s) got error %v", root, err)
+			}
+			wantPath := filepath.Join(dir, tc.wantFile)
+			if len(created) != 1 || created[0] != wantPath {
+				t.Errorf("saved files = %v, want [%s]", created, wantPath)
+			}
+		})
+	}
+}
