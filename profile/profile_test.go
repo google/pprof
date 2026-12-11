@@ -16,6 +16,7 @@ package profile
 
 import (
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"flag"
 	"fmt"
@@ -158,6 +159,69 @@ func TestParseConcatentated(t *testing.T) {
 	}
 	if got, want := err.Error(), "parsing profile: concatenated profiles detected"; want != got {
 		t.Fatalf("got error %q, want error %q", got, want)
+	}
+}
+
+// Verify gunzip enforces the uncompressed size limit across single-member and
+// concatenated gzip streams so ParseData cannot grow memory without bound.
+func TestGunzipLimit(t *testing.T) {
+	const limit = 100
+	gzipMember := func(n int) []byte {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		if _, err := zw.Write(bytes.Repeat([]byte{'a'}, n)); err != nil {
+			t.Fatalf("gzip write failed: %v", err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatalf("gzip close failed: %v", err)
+		}
+		return buf.Bytes()
+	}
+	concat := func(parts ...[]byte) []byte {
+		var out []byte
+		for _, p := range parts {
+			out = append(out, p...)
+		}
+		return out
+	}
+
+	for _, tc := range []struct {
+		name    string
+		in      []byte
+		wantLen int
+		wantErr string
+	}{
+		{
+			name:    "at limit",
+			in:      gzipMember(limit),
+			wantLen: limit,
+		},
+		{
+			name:    "one byte over limit",
+			in:      gzipMember(limit + 1),
+			wantErr: "uncompressed size exceeds 100 bytes",
+		},
+		{
+			name:    "concatenated members over limit",
+			in:      concat(gzipMember(60), gzipMember(41)),
+			wantErr: "uncompressed size exceeds 100 bytes",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := gunzip(tc.in, limit)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("gunzip() error = %v, want error containing %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("gunzip() unexpected error: %v", err)
+			}
+			if len(got) != tc.wantLen {
+				t.Errorf("len(gunzip()) = %d, want %d", len(got), tc.wantLen)
+			}
+		})
 	}
 }
 
