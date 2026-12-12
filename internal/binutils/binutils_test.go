@@ -17,10 +17,12 @@ package binutils
 import (
 	"bytes"
 	"debug/elf"
+	"debug/macho"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -587,6 +589,69 @@ func TestOpenMalformedMachO(t *testing.T) {
 	if !strings.Contains(err.Error(), "Mach-O") {
 		t.Errorf("Open: got %v, want error containing 'Mach-O'", err)
 	}
+}
+
+func TestOpenFatMachO(t *testing.T) {
+	// Test that a fat Mach-O file is opened by selecting the slice for the host
+	// architecture. The slices are copies of a thin Mach-O file with the CPU
+	// type in the header changed.
+	hostCPU, ok := map[string]macho.Cpu{
+		"386":     macho.Cpu386,
+		"amd64":   macho.CpuAmd64,
+		"arm":     macho.CpuArm,
+		"arm64":   macho.CpuArm64,
+		"ppc":     macho.CpuPpc,
+		"ppc64":   macho.CpuPpc64,
+		"ppc64le": macho.CpuPpc64,
+	}[runtime.GOARCH]
+	if !ok {
+		t.Skipf("no Mach-O CPU type for GOARCH %s", runtime.GOARCH)
+	}
+	// Like a universal binary: a slice for the host and one for another CPU.
+	otherCPU := macho.CpuAmd64
+	if hostCPU == otherCPU {
+		otherCPU = macho.CpuArm64
+	}
+	cpus := []macho.Cpu{otherCPU, hostCPU}
+
+	thin, err := os.ReadFile(filepath.Join("testdata", "exe_mac_64"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	// A fat file is a header, one fat_arch entry for each slice, and the
+	// slices. All fields are big-endian uint32.
+	var fat bytes.Buffer
+	fields := []uint32{macho.MagicFat, uint32(len(cpus))}
+	offset := uint32(len(fields)*4 + len(cpus)*20)
+	for _, cpu := range cpus {
+		// CPU type, CPU subtype, offset, size, alignment (as a power of two).
+		fields = append(fields, uint32(cpu), 0, offset, uint32(len(thin)), 0)
+		offset += uint32(len(thin))
+	}
+	if err := binary.Write(&fat, binary.BigEndian, fields); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	for _, cpu := range cpus {
+		slice := bytes.Clone(thin)
+		// The CPU type follows the magic number in the Mach-O header.
+		binary.LittleEndian.PutUint32(slice[4:], uint32(cpu))
+		if cpu != hostCPU {
+			// Make opening the wrong slice fail: rename its __TEXT segment.
+			slice = bytes.Replace(slice, []byte("__TEXT"), []byte("__NONE"), 1)
+		}
+		fat.Write(slice)
+	}
+	name := filepath.Join(t.TempDir(), "fat_mac")
+	if err := os.WriteFile(name, fat.Bytes(), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	bu := &Binutils{}
+	f, err := bu.Open(name, 0x100000000, math.MaxUint64, 0, "")
+	if err != nil {
+		t.Fatalf("Open: unexpected error %v", err)
+	}
+	f.Close()
 }
 
 func TestObjdumpVersionChecks(t *testing.T) {
