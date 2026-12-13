@@ -1140,3 +1140,26 @@ func TestToolPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenUnmappedMachO checks that the error for opening a Mach-O executable
+// without a mapping, as the driver does to recognize it, matches ErrUnmapped.
+func TestOpenUnmappedMachO(t *testing.T) {
+	bu := &Binutils{}
+	name := filepath.Join("testdata", "exe_mac_64")
+	for _, tc := range []struct {
+		start, limit, offset uint64
+		unmapped             bool
+	}{
+		{0, math.MaxUint64, 0, true},
+		{0x1000, 0x2000, 0, false},
+		{0, 0x2000, 0, false},
+		{0, math.MaxUint64, 0x1000, false},
+	} {
+		_, err := bu.Open(name, tc.start, tc.limit, tc.offset, "")
+		if err == nil {
+			t.Errorf("Open(%#x, %#x, %#x): got no error", tc.start, tc.limit, tc.offset)
+		} else if got := errors.Is(err, ErrUnmapped); got != tc.unmapped {
+			t.Errorf("Open(%#x, %#x, %#x): errors.Is(%v, ErrUnmapped) = %t, want %t", tc.start, tc.limit, tc.offset, err, got, tc.unmapped)
+		}
+	}
+}

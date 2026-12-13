@@ -21,14 +21,17 @@ import (
 	"net"
 	_ "net/http/pprof"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/pprof/internal/binutils"
 	"github.com/google/pprof/internal/plugin"
 	"github.com/google/pprof/internal/proftest"
 	"github.com/google/pprof/internal/symbolz"
@@ -1769,4 +1772,21 @@ func (m *mockFile) Symbols(r *regexp.Regexp, addr uint64) ([]*plugin.Sym, error)
 // Close closes the file, releasing associated resources.
 func (*mockFile) Close() error {
 	return nil
+}
+
+// TestParseFlagsMachOExecutable checks that a Mach-O executable given before
+// the profile is taken as the binary.
+func TestParseFlagsMachOExecutable(t *testing.T) {
+	defer setCurrentConfig(currentConfig())
+	exe := filepath.Join("..", "binutils", "testdata", "exe_mac_64")
+	flags := baseFlags()
+	flags.args = []string{exe, "profile"}
+	o := setDefaults(&plugin.Options{Flagset: flags, UI: &proftest.TestUI{T: t}, Obj: &binutils.Binutils{}})
+	src, _, err := parseFlags(o)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+	if src.ExecName != exe || !slices.Equal(src.Sources, []string{"profile"}) {
+		t.Errorf("got executable %q and sources %q, want %q and [profile]", src.ExecName, src.Sources, exe)
+	}
 }
