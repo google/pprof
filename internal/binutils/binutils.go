@@ -36,6 +36,14 @@ import (
 	"github.com/google/pprof/internal/plugin"
 )
 
+// ErrUnmapped matches the error for a binary that could not be opened only
+// because no mapping was given to locate it with.
+var ErrUnmapped = errors.New("no mapping information")
+
+type unmappedError struct{ error }
+
+func (unmappedError) Is(target error) bool { return target == ErrUnmapped }
+
 // A Binutils implements plugin.ObjTool by invoking the GNU binutils.
 type Binutils struct {
 	mu  sync.Mutex
@@ -348,14 +356,14 @@ func (bu *Binutils) Open(name string, start, limit, offset uint64, relocationSym
 		machoMagicBig == macho.Magic32 || machoMagicBig == macho.Magic64 {
 		f, err := b.openMachO(name, start, limit, offset)
 		if err != nil {
-			return nil, fmt.Errorf("error reading Mach-O file %s: %v", name, err)
+			return nil, fmt.Errorf("error reading Mach-O file %s: %w", name, err)
 		}
 		return f, nil
 	}
 	if machoMagicLittle == macho.MagicFat || machoMagicBig == macho.MagicFat {
 		f, err := b.openFatMachO(name, start, limit, offset)
 		if err != nil {
-			return nil, fmt.Errorf("error reading fat Mach-O file %s: %v", name, err)
+			return nil, fmt.Errorf("error reading fat Mach-O file %s: %w", name, err)
 		}
 		return f, nil
 	}
@@ -383,8 +391,13 @@ func (b *binrep) openMachOCommon(name string, of *macho.File, start, limit, offs
 		return nil, fmt.Errorf("could not identify base for %s: no __TEXT segment", name)
 	}
 	if textSegment.Addr > start {
-		return nil, fmt.Errorf("could not identify base for %s: __TEXT segment address (0x%x) > mapping start address (0x%x)",
+		err := fmt.Errorf("could not identify base for %s: __TEXT segment address (0x%x) > mapping start address (0x%x)",
 			name, textSegment.Addr, start)
+		if start == 0 && offset == 0 && limit == ^uint64(0) {
+			// The driver passes these to find out whether a file is a binary.
+			err = unmappedError{err}
+		}
+		return nil, err
 	}
 
 	base := start - textSegment.Addr
