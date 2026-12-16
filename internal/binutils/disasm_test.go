@@ -61,7 +61,7 @@ func TestFindSymbols(t *testing.T) {
 	}
 
 	for _, tc := range testcases {
-		syms, err := findSymbols([]byte(tc.syms), "object.o", regexp.MustCompile(tc.query), 0)
+		syms, err := findSymbols([]byte(tc.syms), "object.o", "", regexp.MustCompile(tc.query), 0)
 		if err != nil {
 			t.Fatalf("%q: findSymbols: %v", tc.query, err)
 		}
