@@ -16,6 +16,7 @@ package graph
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/google/pprof/profile"
@@ -543,5 +544,62 @@ func TestShortenFunctionName(t *testing.T) {
 		if got, want := name, tc.want; got != want {
 			t.Errorf("ShortenFunctionName(%q) = %q, want %q", tc.name, got, want)
 		}
+	}
+}
+
+func TestNumericTagsFormattedOncePerSample(t *testing.T) {
+	var locs []*profile.Location
+	for i, name := range []string{"leaf", "mid", "root"} {
+		id := uint64(i + 1)
+		fn := &profile.Function{ID: id, Name: name}
+		locs = append(locs, &profile.Location{ID: id, Line: []profile.Line{{Function: fn}}})
+	}
+	prof := &profile.Profile{
+		Sample: []*profile.Sample{{
+			Location: locs,
+			Value:    []int64{7},
+			NumLabel: map[string][]int64{"bytes": {16, 32}, "request": {3}},
+			NumUnit:  map[string][]string{"bytes": {"B", "kB"}},
+		}},
+		Location: locs,
+	}
+
+	for _, callTree := range []bool{false, true} {
+		t.Run(fmt.Sprintf("callTree=%t", callTree), func(t *testing.T) {
+			calls := 0
+			g := New(prof, &Options{
+				SampleValue: func(v []int64) int64 { return v[0] },
+				FormatTag: func(v int64, unit string) string {
+					calls++
+					return fmt.Sprint(v, unit)
+				},
+				CallTree: callTree,
+			})
+			// The sample has 3 numeric label values, no matter how deep it is.
+			if want := 3; calls != want {
+				t.Errorf("FormatTag called %d times, want %d", calls, want)
+			}
+			if got, want := len(g.Nodes), 3; got != want {
+				t.Fatalf("got %d nodes, want %d", got, want)
+			}
+			for _, n := range g.Nodes {
+				var flat int64
+				if n.Info.Name == "leaf" {
+					flat = 7
+				}
+				want := map[string]Tag{
+					"16B":      {Name: "16B", Unit: "B", Value: 16, Flat: flat, Cum: 7},
+					"32kB":     {Name: "32kB", Unit: "kB", Value: 32, Flat: flat, Cum: 7},
+					"3request": {Name: "3request", Unit: "request", Value: 3, Flat: flat, Cum: 7},
+				}
+				got := map[string]Tag{}
+				for name, tag := range n.NumericTags[""] {
+					got[name] = *tag
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: got tags %v, want %v", n.Info.Name, got, want)
+				}
+			}
+		})
 	}
 }
