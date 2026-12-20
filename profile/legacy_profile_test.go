@@ -319,3 +319,21 @@ sub/dir-ect_o.ry profile: total 999
 		})
 	}
 }
+
+// ParseProcMaps used to expand $attr from attr=value lines in legacy memory
+// maps. That feature was removed. Verify that attr lines are ignored and
+// $attr tokens stay literal.
+func TestParseProcMapsIgnoresAttrs(t *testing.T) {
+	const in = "source=/home\n1000-2000 $source/prog\n"
+	got, err := ParseProcMaps(strings.NewReader(in))
+	if err != nil {
+		t.Fatalf("ParseProcMaps() failed: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("ParseProcMaps() returned %d mappings, want 1", len(got))
+	}
+	const want = "$source/prog"
+	if got[0].File != want {
+		t.Errorf("ParseProcMaps()[0].File = %q, want %q", got[0].File, want)
+	}
+}

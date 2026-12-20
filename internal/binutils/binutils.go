@@ -415,8 +415,10 @@ func (b *binrep) openFatMachO(name string, start, limit, offset uint64) (plugin.
 		arch = macho.Cpu386
 	case "amd64", "amd64p32":
 		arch = macho.CpuAmd64
-	case "arm", "armbe", "arm64", "arm64be":
+	case "arm", "armbe":
 		arch = macho.CpuArm
+	case "arm64", "arm64be":
+		arch = macho.CpuArm64
 	case "ppc":
 		arch = macho.CpuPpc
 	case "ppc64", "ppc64le":
