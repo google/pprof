@@ -46,9 +46,10 @@ func (p *Profile) FilterSamplesByName(focus, ignore, hide, show *regexp.Regexp) 
 		}
 		if show != nil {
 			l.Line = l.matchedLines(show)
-			if len(l.Line) == 0 {
+			if len(l.Line) == 0 && !(l.Mapping != nil && show.MatchString(l.Mapping.File)) {
 				hidden[l.ID] = true
 			} else {
+				// A mapping match keeps locations that have no lines.
 				hnm = true
 			}
 		}

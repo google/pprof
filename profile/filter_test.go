@@ -283,6 +283,16 @@ func TestFilterSamplesByName(t *testing.T) {
 			},
 		},
 		{
+			name:    "show matches mapping of locations with empty lines",
+			profile: emptyLinesProfile,
+			show:    regexp.MustCompile("map1"),
+			wantFm:  true,
+			wantSm:  true,
+			wantSampleFuncs: []string{
+				": 2",
+			},
+		},
+		{
 			name:    "show matches inline functions",
 			profile: inlinesProfile,
 			show:    regexp.MustCompile("fun[03]"),
