@@ -44,13 +44,13 @@ func (p *Profile) FilterSamplesByName(focus, ignore, hide, show *regexp.Regexp) 
 				hidden[l.ID] = true
 			}
 		}
-		if show != nil {
-			l.Line = l.matchedLines(show)
-			if len(l.Line) == 0 && !(l.Mapping != nil && show.MatchString(l.Mapping.File)) {
-				hidden[l.ID] = true
-			} else {
-				// A mapping match keeps locations that have no lines.
+		if show != nil && !hidden[l.ID] {
+			var matched bool
+			l.Line, matched = l.matchedLines(show)
+			if matched {
 				hnm = true
+			} else {
+				hidden[l.ID] = true
 			}
 		}
 	}
@@ -210,11 +210,12 @@ func (loc *Location) unmatchedLines(re *regexp.Regexp) []Line {
 	return lines
 }
 
-// matchedLines returns the lines in the location that match
-// the regular expression.
-func (loc *Location) matchedLines(re *regexp.Regexp) []Line {
+// matchedLines returns the lines in the location that match the
+// regular expression, and whether the location matches at all. A
+// location whose mapping matches does, even if it has no lines.
+func (loc *Location) matchedLines(re *regexp.Regexp) ([]Line, bool) {
 	if m := loc.Mapping; m != nil && re.MatchString(m.File) {
-		return loc.Line
+		return loc.Line, true
 	}
 	var lines []Line
 	for _, ln := range loc.Line {
@@ -225,7 +226,7 @@ func (loc *Location) matchedLines(re *regexp.Regexp) []Line {
 		}
 		lines = append(lines, ln)
 	}
-	return lines
+	return lines, len(lines) > 0
 }
 
 // focusedAndNotIgnored looks up a slice of ids against a map of

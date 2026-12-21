@@ -313,6 +313,14 @@ func TestFilterSamplesByName(t *testing.T) {
 				"fun4 fun5 fun6: 2",
 			},
 		},
+		{
+			name:    "show on a mapping does not revive locations that hide removed",
+			profile: noInlinesProfile,
+			hide:    regexp.MustCompile("fun10"),
+			show:    regexp.MustCompile("map1"),
+			wantFm:  true,
+			wantHm:  true,
+		},
 		// Hide
 		{
 			name:            "hide with no matches",
