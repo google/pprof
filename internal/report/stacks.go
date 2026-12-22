@@ -185,13 +185,14 @@ func (s *StackSet) makeInitialStacks(rpt *Report) {
 
 func (s *StackSet) fillPlaces() {
 	for i, stack := range s.Stacks {
-		seenSrcs := map[int]bool{}
 		for j, src := range stack.Sources {
-			if seenSrcs[src] {
+			places := s.Sources[src].Places
+			// Stacks are visited in order, so a previous visit to this
+			// source in the current stack is always its last place.
+			if len(places) != 0 && places[len(places)-1].Stack == i {
 				continue
 			}
-			seenSrcs[src] = true
-			s.Sources[src].Places = append(s.Sources[src].Places, StackSlot{i, j})
+			s.Sources[src].Places = append(places, StackSlot{i, j})
 		}
 	}
 }
