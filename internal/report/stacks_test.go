@@ -184,6 +184,23 @@ func TestStackSources(t *testing.T) {
 	}
 }
 
+func TestRecursiveStackPlaces(t *testing.T) {
+	locs := clearLineAndColumn(testL)
+	main, foo, bar := locs[0], locs[1], locs[2]
+	stacks := makeTestStacks(
+		testSample(100, foo, bar, foo, main),
+		testSample(200, foo, foo, main),
+		testSample(300, bar, main),
+		testSample(400, foo, main),
+	)
+	// Keep only the outermost occurrence of foo in each stack.
+	got := findSource(stacks, "foo").Places
+	want := []StackSlot{{0, 2}, {1, 2}, {3, 2}}
+	if !slices.Equal(got, want) {
+		t.Errorf("foo.Places = %v, want %v", got, want)
+	}
+}
+
 func TestLegend(t *testing.T) {
 	// See report_test.go for the functions available to use in tests.
 	main, foo, bar, tee := testL[0], testL[1], testL[2], testL[3]
