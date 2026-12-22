@@ -233,6 +233,32 @@ func TestMergePreservesInlineFrameColumns(t *testing.T) {
 	}
 }
 
+func TestMergeDistinguishesStringAndNumericLabels(t *testing.T) {
+	// Both labels encode the same value count followed by 1, 65, 0:
+	// a one-byte string and an empty string, or two numbers and no units.
+	p := &Profile{
+		PeriodType: &ValueType{Type: "cpu", Unit: "nanoseconds"},
+		SampleType: []*ValueType{{Type: "samples", Unit: "count"}},
+		Sample: []*Sample{
+			{Value: []int64{1}, Label: map[string][]string{"id": {"A", ""}}},
+			{Value: []int64{2}, NumLabel: map[string][]int64{"id": {1, 65}}},
+		},
+	}
+	merged, err := Merge([]*Profile{p, p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(merged.Sample); got != 2 {
+		t.Fatalf("Merge() produced %d samples, want 2", got)
+	}
+	if got := merged.Sample[0].Value[0]; got != 2 {
+		t.Errorf("string sample has value %d, want 2", got)
+	}
+	if got := merged.Sample[1].Value[0]; got != 4 {
+		t.Errorf("numeric sample has value %d, want 4", got)
+	}
+}
+
 func BenchmarkMerge(b *testing.B) {
 	data := proftest.LargeProfile(b)
 	for n := 1; n <= 2; n++ { // Merge either 1 or 2 instances.

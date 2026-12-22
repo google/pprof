@@ -219,6 +219,9 @@ func (pm *profileMerger) sampleKey(sample *Sample) sampleKey {
 	}
 	putNumber(0) // Delimiter
 
+	// The two label encodings can produce the same bytes. Mark the
+	// boundary by recording how many string labels precede numeric ones.
+	putNumber(uint64(len(sample.Label)))
 	for _, l := range sortedKeys1(sample.Label) {
 		putDelimitedString(l)
 		values := sample.Label[l]
