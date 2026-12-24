@@ -31,8 +31,7 @@ heap profile:    144:  8498176 [   144:  8498176] @ heapz_v2/524288
      1:     4608 [     1:     4608] @ 0xc635c8 0x464379 0xa6318d 0x7feee9 0x5ab69c 0x7b0b26 0x79e81a 0x7a251b 0x7a296d 0xa456e4 0x7f47a54360fe
     23:   753664 [    23:   753664] @ 0xc635c8 0x42ecc3 0x42e14c 0x5261af 0x526edf 0x5280ab 0x79e80a 0x7a251b 0x7a296d 0xa456e4 0x7f47a54360fe
 --- Memory map: ---
-	source=/home
-  00400000-00fcb000: $source/cppbench_server_main
+  00400000-00fcb000: /home/cppbench_server_main
   7f47a4351000-7f47a4352000: /lib/libnss_borg-2.15.so
   7f47a4554000-7f47a4560000: /lib/libnss_files-2.15.so
   7f47a4b73000-7f47a4d21000: /lib/libc-2.15.so
