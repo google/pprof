@@ -209,6 +209,14 @@ func (ut UnitType) findByAlias(alias string) *Unit {
 // sniffUnit simplifies the input alias and returns the unit associated with the
 // specified alias. It returns nil if the unit with such alias is not found.
 func (ut UnitType) sniffUnit(unit string) *Unit {
+	// Match canonical names case-sensitively first so prefixes whose case
+	// carries physical meaning (e.g., "m*GCU" milli vs "M*GCU" mega) are
+	// resolved without ambiguity.
+	for _, u := range ut.Units {
+		if u.CanonicalName == unit {
+			return &u
+		}
+	}
 	unit = strings.ToLower(unit)
 	// Count runes rather than bytes so that multi-byte aliases such as "μs"
 	// are not mistaken for a plural form and stripped down to "μ".
