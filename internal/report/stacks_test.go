@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -237,4 +238,64 @@ func makeFileLocation(loc *profile.Location) *profile.Location {
 		result.Line[i].Function = &fn
 	}
 	return &result
+}
+
+func TestFillPlacesRecursionAndNonNilSlices(t *testing.T) {
+	s := &StackSet{
+		Stacks: []Stack{
+			{Value: 10, Sources: []int{0, 1, 2, 1, 2}},
+			{Value: 20, Sources: []int{0, 2, 2}},
+		},
+		Sources: []StackSource{
+			{FullName: "root", Places: []StackSlot{}},
+			{FullName: "ping", Places: []StackSlot{}},
+			{FullName: "pong", Places: []StackSlot{}},
+			{FullName: "unused", Places: []StackSlot{}},
+		},
+	}
+	s.fillPlaces()
+
+	want := [][]StackSlot{
+		{{0, 0}, {1, 0}}, // root
+		{{0, 1}},         // ping: outermost only in stack 0
+		{{0, 2}, {1, 1}}, // pong: outermost in stack 0 (pos 2) and stack 1 (pos 1)
+		{},               // unused: must stay non-nil empty slice
+	}
+	for i, w := range want {
+		got := s.Sources[i].Places
+		if got == nil {
+			t.Errorf("source %d Places is nil, want non-nil", i)
+		}
+		if len(got) != len(w) {
+			t.Fatalf("source %d Places = %v, want %v", i, got, w)
+		}
+		for j := range w {
+			if got[j] != w[j] {
+				t.Errorf("source %d Places[%d] = %v, want %v", i, j, got[j], w[j])
+			}
+		}
+	}
+}
+
+func TestStacksEmptyProfileNonNil(t *testing.T) {
+	s := makeTestStacks()
+	if s.Stacks == nil {
+		t.Fatal("empty profile Stacks is nil, want non-nil empty slice")
+	}
+	if len(s.Stacks) != 0 {
+		t.Fatalf("len(Stacks) = %d, want 0", len(s.Stacks))
+	}
+	if s.Sources == nil || len(s.Sources) != 1 || s.Sources[0].Places == nil {
+		t.Fatalf("unexpected Sources for empty profile: %+v", s.Sources)
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+	if !strings.Contains(string(b), `"Stacks":[]`) {
+		t.Errorf("JSON missing non-nil empty Stacks array: %s", string(b))
+	}
+	if !strings.Contains(string(b), `"Places":[]`) {
+		t.Errorf("JSON missing non-nil empty Places array: %s", string(b))
+	}
 }

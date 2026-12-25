@@ -163,9 +163,14 @@ func (s *StackSet) makeInitialStacks(rpt *Report) {
 		Places:   []StackSlot{},
 	}}
 
+	s.Stacks = make([]Stack, 0, len(rpt.prof.Sample))
 	for _, sample := range rpt.prof.Sample {
 		value := rpt.options.SampleValue(sample.Value)
-		stack := Stack{Value: value, Sources: []int{0}} // Start with the root
+		depth := 1
+		for _, loc := range sample.Location {
+			depth += len(loc.Line)
+		}
+		srcIDs := make([]int, 1, depth) // Start with the root (0)
 
 		// Note: we need to reverse the order in the produced stack.
 		for i := len(sample.Location) - 1; i >= 0; i-- {
@@ -173,24 +178,50 @@ func (s *StackSet) makeInitialStacks(rpt *Report) {
 			for j := len(loc.Line) - 1; j >= 0; j-- {
 				line := loc.Line[j]
 				inlined := (j != len(loc.Line)-1)
-				stack.Sources = append(stack.Sources, getSrc(line, inlined))
+				srcIDs = append(srcIDs, getSrc(line, inlined))
 			}
 		}
 
-		leaf := stack.Sources[len(stack.Sources)-1]
+		leaf := srcIDs[len(srcIDs)-1]
 		s.Sources[leaf].Self += value
-		s.Stacks = append(s.Stacks, stack)
+		s.Stacks = append(s.Stacks, Stack{Value: value, Sources: srcIDs})
 	}
 }
 
 func (s *StackSet) fillPlaces() {
+	seen := make([]int, len(s.Sources))
+	counts := make([]int, len(s.Sources))
+	totalPlaces := 0
 	for i, stack := range s.Stacks {
-		seenSrcs := map[int]bool{}
-		for j, src := range stack.Sources {
-			if seenSrcs[src] {
+		mark := i + 1
+		for _, src := range stack.Sources {
+			if seen[src] == mark {
 				continue
 			}
-			seenSrcs[src] = true
+			seen[src] = mark
+			counts[src]++
+			totalPlaces++
+		}
+	}
+	if totalPlaces == 0 {
+		return
+	}
+	buf := make([]StackSlot, totalPlaces)
+	off := 0
+	for src, c := range counts {
+		if c > 0 {
+			s.Sources[src].Places = buf[off : off : off+c]
+			off += c
+		}
+	}
+	clear(seen)
+	for i, stack := range s.Stacks {
+		mark := i + 1
+		for j, src := range stack.Sources {
+			if seen[src] == mark {
+				continue
+			}
+			seen[src] = mark
 			s.Sources[src].Places = append(s.Sources[src].Places, StackSlot{i, j})
 		}
 	}
