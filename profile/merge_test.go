@@ -536,3 +536,58 @@ func TestDocURLMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeTimeNanos(t *testing.T) {
+	mk := func(tn int64) *Profile {
+		return &Profile{
+			SampleType: []*ValueType{{Type: "cpu", Unit: "nanoseconds"}},
+			PeriodType: &ValueType{Type: "cpu", Unit: "nanoseconds"},
+			TimeNanos:  tn,
+		}
+	}
+
+	for _, tc := range []struct {
+		name  string
+		times []int64
+		want  int64
+	}{
+		{"all zeros", []int64{0, 0, 0}, 0},
+		{"zero first", []int64{0, 2000}, 2000},
+		{"zero middle", []int64{2000, 0, 5000}, 2000},
+		{"zero last", []int64{2000, 0}, 2000},
+		{"multiple zeros", []int64{0, 3000, 0, 1000, 0}, 1000},
+		{"repeated timestamps", []int64{2000, 2000, 0, 2000}, 2000},
+		{"negative pre-epoch timestamps", []int64{1000, -500, 0, 500}, -500},
+		{"permutation A", []int64{5000, 0, 1000, 3000}, 1000},
+		{"permutation B", []int64{1000, 3000, 5000, 0}, 1000},
+		{"permutation C", []int64{0, 5000, 3000, 1000}, 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srcs := make([]*Profile, len(tc.times))
+			for i, tn := range tc.times {
+				srcs[i] = mk(tn)
+			}
+			got, err := Merge(srcs)
+			if err != nil {
+				t.Fatalf("Merge(%v) failed: %v", tc.times, err)
+			}
+			if got.TimeNanos != tc.want {
+				t.Errorf("Merge(%v).TimeNanos = %d, want %d", tc.times, got.TimeNanos, tc.want)
+			}
+
+			// Verify incremental merge matches grouped merge.
+			if len(srcs) >= 2 {
+				acc := srcs[0]
+				for _, next := range srcs[1:] {
+					acc, err = Merge([]*Profile{acc, next})
+					if err != nil {
+						t.Fatalf("incremental Merge failed: %v", err)
+					}
+				}
+				if acc.TimeNanos != tc.want {
+					t.Errorf("incremental Merge(%v).TimeNanos = %d, want %d", tc.times, acc.TimeNanos, tc.want)
+				}
+			}
+		})
+	}
+}
