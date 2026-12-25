@@ -17,6 +17,7 @@ package measurement
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/google/pprof/profile"
 )
@@ -116,5 +117,29 @@ func TestCommonValueType(t *testing.T) {
 				t.Errorf("CommonValueType(%v) = %v, want unit %q", tc.in, got, tc.wantUnit)
 			}
 		})
+	}
+}
+
+func TestMicrosecondAliases(t *testing.T) {
+	// Extract the unit suffix produced by time.Duration.String() (uses U+00B5).
+	durUnit := (time.Microsecond).String()[1:]
+	for _, alias := range []string{"\u00b5s", "\u03bcs", "us", "microsecond", "microseconds", durUnit} {
+		gotVal, gotUnit := Scale(2000, alias, "auto")
+		if !floatEqual(gotVal, 2) || gotUnit != "ms" {
+			t.Errorf("Scale(2000, %q, auto) = (%g, %q), want (2, \"ms\")", alias, gotVal, gotUnit)
+		}
+		gotVal, gotUnit = Scale(1, "ms", alias)
+		if !floatEqual(gotVal, 1000) || gotUnit != "us" {
+			t.Errorf("Scale(1, \"ms\", %q) = (%g, %q), want (1000, \"us\")", alias, gotVal, gotUnit)
+		}
+		cvt, err := CommonValueType([]*profile.ValueType{
+			{Type: "cpu", Unit: "ms"},
+			{Type: "cpu", Unit: alias},
+		})
+		if err != nil {
+			t.Errorf("CommonValueType(ms, %q) failed: %v", alias, err)
+		} else if cvt == nil || cvt.Unit != alias {
+			t.Errorf("CommonValueType(ms, %q) = %v, want unit %q", alias, cvt, alias)
+		}
 	}
 }

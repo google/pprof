@@ -274,7 +274,7 @@ var UnitTypes = []UnitType{{
 }, {
 	Units: []Unit{
 		{"ns", []string{"ns", "nanosecond"}, float64(time.Nanosecond)},
-		{"us", []string{"μs", "us", "microsecond"}, float64(time.Microsecond)},
+		{"us", []string{"μs", "\u00b5s", "us", "microsecond"}, float64(time.Microsecond)},
 		{"ms", []string{"ms", "millisecond"}, float64(time.Millisecond)},
 		{"s", []string{"s", "sec", "second"}, float64(time.Second)},
 		{"hrs", []string{"hour", "hr"}, float64(time.Hour)},
