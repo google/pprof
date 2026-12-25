@@ -536,3 +536,94 @@ func TestDocURLMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeNilPeriodType(t *testing.T) {
+	mk := func(pt *ValueType) *Profile {
+		fn := &Function{ID: 1, Name: "f"}
+		loc := &Location{ID: 1, Line: []Line{{Function: fn, Line: 1}}}
+		return &Profile{
+			SampleType: []*ValueType{{Type: "cpu", Unit: "nanoseconds"}},
+			PeriodType: pt,
+			Function:   []*Function{fn},
+			Location:   []*Location{loc},
+			Sample:     []*Sample{{Location: []*Location{loc}, Value: []int64{10}}},
+		}
+	}
+
+	cpuPT := &ValueType{Type: "cpu", Unit: "nanoseconds"}
+	memPT := &ValueType{Type: "space", Unit: "bytes"}
+	emptyPT := &ValueType{}
+
+	for _, tc := range []struct {
+		name    string
+		pt1     *ValueType
+		pt2     *ValueType
+		wantErr bool
+	}{
+		{"both nil", nil, nil, false},
+		{"first nil second empty", nil, emptyPT, false},
+		{"first empty second nil", emptyPT, nil, false},
+		{"first nil second non-empty", nil, cpuPT, true},
+		{"first non-empty second nil", cpuPT, nil, true},
+		{"equivalent non-empty", cpuPT, &ValueType{Type: "cpu", Unit: "nanoseconds"}, false},
+		{"incompatible non-empty", cpuPT, memPT, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p1, p2 := mk(tc.pt1), mk(tc.pt2)
+			if err := p1.CheckValid(); err != nil {
+				t.Fatalf("p1 invalid: %v", err)
+			}
+			if err := p2.CheckValid(); err != nil {
+				t.Fatalf("p2 invalid: %v", err)
+			}
+			merged, err := Merge([]*Profile{p1, p2})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Merge() err = %v, wantErr = %v", err, tc.wantErr)
+			}
+			if !tc.wantErr {
+				if err := merged.CheckValid(); err != nil {
+					t.Errorf("merged profile invalid: %v", err)
+				}
+				if got := merged.Sample[0].Value[0]; got != 20 {
+					t.Errorf("merged sample value = %d, want 20", got)
+				}
+			}
+		})
+	}
+
+	t.Run("nil SampleType entry is rejected without panicking", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			st1  []*ValueType
+			st2  []*ValueType
+		}{
+			{"both nil entries", []*ValueType{nil}, []*ValueType{nil}},
+			{"nil vs empty ValueType", []*ValueType{nil}, []*ValueType{{}}},
+			{"empty ValueType vs nil", []*ValueType{{}}, []*ValueType{nil}},
+			{"nil vs non-empty ValueType", []*ValueType{nil}, []*ValueType{{Type: "cpu", Unit: "nanoseconds"}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p1 := &Profile{SampleType: tc.st1, PeriodType: cpuPT}
+				p2 := &Profile{SampleType: tc.st2, PeriodType: cpuPT}
+				if _, err := Merge([]*Profile{p1, p2}); err == nil {
+					t.Errorf("Merge with nil SampleType succeeded, want incompatibility error")
+				}
+			})
+		}
+	})
+
+	t.Run("nil PeriodType merges with round-tripped profile", func(t *testing.T) {
+		p1 := mk(nil)
+		var buf bytes.Buffer
+		if err := p1.Write(&buf); err != nil {
+			t.Fatalf("Write failed: %v", err)
+		}
+		p2, err := ParseData(buf.Bytes())
+		if err != nil {
+			t.Fatalf("ParseData failed: %v", err)
+		}
+		if _, err := Merge([]*Profile{p1, p2}); err != nil {
+			t.Fatalf("Merge(nil PeriodType, round-tripped) failed: %v", err)
+		}
+	})
+}

@@ -522,7 +522,16 @@ func combineHeaders(srcs []*Profile) (*Profile, error) {
 // returns nil if the profiles are compatible; otherwise an error with
 // details on the incompatibility.
 func (p *Profile) compatible(pb *Profile) error {
-	if !equalValueType(p.PeriodType, pb.PeriodType) {
+	// PeriodType is an optional field whose unset (nil) value is equivalent to
+	// an empty ValueType (see proto/profile.proto and postDecode).
+	pt1, pt2 := p.PeriodType, pb.PeriodType
+	if pt1 == nil {
+		pt1 = &ValueType{}
+	}
+	if pt2 == nil {
+		pt2 = &ValueType{}
+	}
+	if !equalValueType(pt1, pt2) {
 		return fmt.Errorf("incompatible period types %v and %v", p.PeriodType, pb.PeriodType)
 	}
 
@@ -541,6 +550,9 @@ func (p *Profile) compatible(pb *Profile) error {
 // equalValueType returns true if the two value types are semantically
 // equal. It ignores the internal fields used during encode/decode.
 func equalValueType(st1, st2 *ValueType) bool {
+	if st1 == nil || st2 == nil {
+		return false
+	}
 	return st1.Type == st2.Type && st1.Unit == st2.Unit
 }
 
