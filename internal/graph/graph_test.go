@@ -545,3 +545,84 @@ func TestShortenFunctionName(t *testing.T) {
 		}
 	}
 }
+
+func TestLazyTagMapsWithAndWithoutLabels(t *testing.T) {
+	fn := &profile.Function{ID: 1, Name: "work", Filename: "work.go"}
+	loc := &profile.Location{ID: 1, Address: 0x1000, Line: []profile.Line{{Function: fn, Line: 10}}}
+
+	for _, tc := range []struct {
+		name         string
+		samples      []*profile.Sample
+		wantLblCount int
+		wantNumCount int
+	}{
+		{
+			name: "no labels leaves tag maps empty",
+			samples: []*profile.Sample{
+				{Location: []*profile.Location{loc}, Value: []int64{100}},
+			},
+			wantLblCount: 0,
+			wantNumCount: 0,
+		},
+		{
+			name: "string labels only",
+			samples: []*profile.Sample{
+				{Location: []*profile.Location{loc}, Value: []int64{100}, Label: map[string][]string{"env": {"prod"}}},
+			},
+			wantLblCount: 1,
+			wantNumCount: 0,
+		},
+		{
+			name: "numeric labels only including negative and zero values",
+			samples: []*profile.Sample{
+				{Location: []*profile.Location{loc}, Value: []int64{100}, NumLabel: map[string][]int64{"bytes": {1024}}, NumUnit: map[string][]string{"bytes": {"bytes"}}},
+				{Location: []*profile.Location{loc}, Value: []int64{-50}, NumLabel: map[string][]int64{"bytes": {2048}}, NumUnit: map[string][]string{"bytes": {"bytes"}}},
+			},
+			wantLblCount: 0,
+			wantNumCount: 2,
+		},
+		{
+			name: "both string and numeric labels",
+			samples: []*profile.Sample{
+				{
+					Location: []*profile.Location{loc},
+					Value:    []int64{100},
+					Label:    map[string][]string{"env": {"prod"}},
+					NumLabel: map[string][]int64{"bytes": {4096}},
+					NumUnit:  map[string][]string{"bytes": {"bytes"}},
+				},
+			},
+			wantLblCount: 1,
+			wantNumCount: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &profile.Profile{
+				SampleType: []*profile.ValueType{{Type: "space", Unit: "bytes"}},
+				Function:   []*profile.Function{fn},
+				Location:   []*profile.Location{loc},
+				Sample:     tc.samples,
+			}
+			g := New(p, &Options{SampleValue: func(v []int64) int64 { return v[0] }})
+			if len(g.Nodes) != 1 {
+				t.Fatalf("got %d nodes, want 1", len(g.Nodes))
+			}
+			n := g.Nodes[0]
+			if got := len(n.LabelTags); got != tc.wantLblCount {
+				t.Errorf("len(LabelTags) = %d, want %d", got, tc.wantLblCount)
+			}
+			gotNum := 0
+			for _, tm := range n.NumericTags {
+				gotNum += len(tm)
+			}
+			if gotNum != tc.wantNumCount {
+				t.Errorf("numeric tag entries = %d, want %d", gotNum, tc.wantNumCount)
+			}
+			// Trimming with high cutoff must not panic on nil or populated tag maps.
+			g.TrimLowFrequencyTags(1000)
+			if len(n.LabelTags) != 0 {
+				t.Errorf("after high cutoff trim len(LabelTags) = %d, want 0", len(n.LabelTags))
+			}
+		})
+	}
+}

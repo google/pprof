@@ -243,11 +243,9 @@ func (nm NodeMap) FindOrInsertNode(info NodeInfo, kept NodeSet) *Node {
 	}
 
 	n := &Node{
-		Info:        info,
-		In:          make(EdgeMap),
-		Out:         make(EdgeMap),
-		LabelTags:   make(TagMap),
-		NumericTags: make(map[string]TagMap),
+		Info: info,
+		In:   make(EdgeMap),
+		Out:  make(EdgeMap),
 	}
 	nm[info] = n
 	if info.Address == 0 && info.Lineno == 0 {
@@ -666,6 +664,9 @@ func (n *Node) addSample(dw, w int64, labels string, numLabel map[string][]int64
 
 	// Add string tags
 	if labels != "" {
+		if n.LabelTags == nil {
+			n.LabelTags = make(TagMap)
+		}
 		t := n.LabelTags.findOrAddTag(labels, "", 0)
 		if flat {
 			t.FlatDiv += dw
@@ -676,6 +677,12 @@ func (n *Node) addSample(dw, w int64, labels string, numLabel map[string][]int64
 		}
 	}
 
+	if len(numLabel) == 0 {
+		return
+	}
+	if n.NumericTags == nil {
+		n.NumericTags = make(map[string]TagMap)
+	}
 	numericTags := n.NumericTags[labels]
 	if numericTags == nil {
 		numericTags = TagMap{}
@@ -799,9 +806,15 @@ func (g *Graph) TrimLowFrequencyTags(tagCutoff int64) {
 }
 
 func trimLowFreqTags(tags TagMap, minValue int64) TagMap {
-	kept := TagMap{}
+	if len(tags) == 0 {
+		return nil
+	}
+	var kept TagMap
 	for s, t := range tags {
 		if abs64(t.Flat) >= minValue || abs64(t.Cum) >= minValue {
+			if kept == nil {
+				kept = make(TagMap)
+			}
 			kept[s] = t
 		}
 	}
