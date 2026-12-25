@@ -15,6 +15,7 @@
 package driver
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net"
@@ -485,11 +486,11 @@ func TestWebServerHandlerLocalOnly(t *testing.T) {
 	}
 }
 
-func BenchmarkTop(b *testing.B)   { benchmarkURL(b, "/top", false) }
-func BenchmarkFlame(b *testing.B) { benchmarkURL(b, "/flamegraph", false) }
-func BenchmarkDot(b *testing.B)   { benchmarkURL(b, "/", true) }
+func BenchmarkTop(b *testing.B)   { benchmarkURL(b, "/top", false, `id="toptable"`) }
+func BenchmarkFlame(b *testing.B) { benchmarkURL(b, "/flamegraph", false, "stackViewer(") }
+func BenchmarkDot(b *testing.B)   { benchmarkURL(b, "/graph", true, "<svg") }
 
-func benchmarkURL(b *testing.B, path string, needDot bool) {
+func benchmarkURL(b *testing.B, path string, needDot bool, wantContent string) {
 	if needDot {
 		if _, err := exec.LookPath("dot"); err != nil {
 			b.Skip("dot not available")
@@ -498,6 +499,28 @@ func benchmarkURL(b *testing.B, path string, needDot bool) {
 	prof := largeProfile(b)
 	server := makeTestServer(b, prof)
 	url := server.URL + path
+
+	// Validate before timing that the route serves the expected report without
+	// redirecting to a different view (e.g., "/" redirecting to "/flamegraph").
+	res, err := http.Get(url)
+	if err != nil {
+		b.Fatal(err)
+	}
+	data, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil {
+		b.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		b.Fatalf("GET %s: status=%d, want %d", path, res.StatusCode, http.StatusOK)
+	}
+	if res.Request.URL.Path != path {
+		b.Fatalf("GET %s: redirected to %s, want direct handler for %s", path, res.Request.URL.Path, path)
+	}
+	if !bytes.Contains(data, []byte(wantContent)) {
+		b.Fatalf("GET %s: response (%d bytes) missing expected marker %q", path, len(data), wantContent)
+	}
+
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		res, err := http.Get(url)
@@ -505,11 +528,64 @@ func benchmarkURL(b *testing.B, path string, needDot bool) {
 			b.Fatal(err)
 		}
 		data, err := io.ReadAll(res.Body)
+		res.Body.Close()
 		if err != nil {
 			b.Fatal(err)
+		}
+		if res.StatusCode != http.StatusOK || len(data) == 0 {
+			b.Fatalf("GET %s: status=%d, body=%d bytes", path, res.StatusCode, len(data))
 		}
 		if i == 0 && testing.Verbose() {
 			b.Logf("%-12s : %10d bytes", path, len(data))
 		}
+	}
+}
+
+func TestWebUIBenchmarkEndpoints(t *testing.T) {
+	prof := makeFakeProfile()
+	server := makeTestServer(t, prof)
+	defer server.Close()
+
+	cases := []struct {
+		path       string
+		needDot    bool
+		wantPath   string
+		wantMarker string
+		forbidMark string
+	}{
+		{"/top", false, "/top", `id="toptable"`, "<svg"},
+		{"/flamegraph", false, "/flamegraph", "stackViewer(", "<svg"},
+		{"/", false, "/flamegraph", "stackViewer(", "<svg"},
+		{"/graph", true, "/graph", "<svg", "stackViewer("},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			if tc.needDot {
+				if _, err := exec.LookPath("dot"); err != nil {
+					t.Skip("dot not available")
+				}
+			}
+			res, err := http.Get(server.URL + tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s: status=%d, want 200", tc.path, res.StatusCode)
+			}
+			if res.Request.URL.Path != tc.wantPath {
+				t.Errorf("GET %s: final path=%q, want %q", tc.path, res.Request.URL.Path, tc.wantPath)
+			}
+			if !bytes.Contains(body, []byte(tc.wantMarker)) {
+				t.Errorf("GET %s: body (%d bytes) missing %q", tc.path, len(body), tc.wantMarker)
+			}
+			if tc.forbidMark != "" && bytes.Contains(body, []byte(tc.forbidMark)) {
+				t.Errorf("GET %s: body unexpectedly contains %q", tc.path, tc.forbidMark)
+			}
+		})
 	}
 }
