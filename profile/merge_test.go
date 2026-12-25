@@ -536,3 +536,71 @@ func TestDocURLMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestLocationKeyDistinctAndEqual(t *testing.T) {
+	m1 := &Mapping{ID: 1, Start: 0x1000}
+	m2 := &Mapping{ID: 2, Start: 0x1000}
+	f1 := &Function{ID: 1, Name: "f1"}
+	f2 := &Function{ID: 2, Name: "f2"}
+
+	// Distinct locations that must never collide.
+	locs := []*Location{
+		{ID: 1, Mapping: m1, Address: 0x1010},
+		{ID: 2, Mapping: m2, Address: 0x1010},
+		{ID: 3, Mapping: m1, Address: 0x1010, IsFolded: true},
+		{ID: 4, Mapping: m1, Address: 0x1010, Line: []Line{{Function: nil, Line: 0, Column: 0}}},
+		{ID: 5, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: 10, Column: 0}}},
+		{ID: 6, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: 10, Column: 1}}},
+		{ID: 7, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: -1, Column: 0}}},
+		{ID: 8, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: 0, Column: -1}}},
+		{ID: 9, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: 10, Column: 2}, {Function: f2, Line: 20, Column: 3}}},
+		{ID: 10, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f2, Line: 20, Column: 3}, {Function: f1, Line: 10, Column: 2}}},
+		{ID: 11, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: 1, Column: 23}}},
+		{ID: 12, Mapping: m1, Address: 0x1010, Line: []Line{{Function: f1, Line: 12, Column: 3}}},
+	}
+
+	seen := make(map[locationKey]uint64, len(locs))
+	for _, l := range locs {
+		k := l.key()
+		if prev, dup := seen[k]; dup {
+			t.Errorf("location %d collided with location %d on key %+v", l.ID, prev, k)
+		}
+		seen[k] = l.ID
+	}
+
+	// Semantically identical locations (same normalized addr, mapping, lines) must match.
+	eqA := &Location{ID: 100, Mapping: &Mapping{ID: 1, Start: 0x2000}, Address: 0x2010, Line: []Line{{Function: f1, Line: -5, Column: 7}, {Function: f2, Line: 42, Column: 0}}}
+	eqB := &Location{ID: 200, Mapping: &Mapping{ID: 1, Start: 0x5000}, Address: 0x5010, Line: []Line{{Function: f1, Line: -5, Column: 7}, {Function: f2, Line: 42, Column: 0}}}
+	if eqA.key() != eqB.key() {
+		t.Errorf("equal locations produced different keys: %+v vs %+v", eqA.key(), eqB.key())
+	}
+}
+
+func TestMergeLocationNilFunctionVsZeroIDFunction(t *testing.T) {
+	// Even on unvalidated profiles where a Function illegally carries ID == 0,
+	// mapFunction assigns remapped ID >= 1 before Location.key() runs, keeping
+	// nil Function distinct from non-nil Function{ID: 0}.
+	p := &Profile{
+		SampleType: []*ValueType{{Type: "cpu", Unit: "nanoseconds"}},
+		PeriodType: &ValueType{Type: "cpu", Unit: "nanoseconds"},
+		Function:   []*Function{{ID: 0, Name: "zeroID"}},
+		Location: []*Location{
+			{ID: 1, Address: 0x1000, Line: []Line{{Function: nil, Line: 10}}},
+			{ID: 2, Address: 0x1000, Line: []Line{{Function: &Function{ID: 0, Name: "zeroID"}, Line: 10}}},
+		},
+	}
+	p.Sample = []*Sample{
+		{Location: []*Location{p.Location[0]}, Value: []int64{10}},
+		{Location: []*Location{p.Location[1]}, Value: []int64{20}},
+	}
+	merged, err := Merge([]*Profile{p})
+	if err != nil {
+		t.Fatalf("Merge failed: %v", err)
+	}
+	if len(merged.Location) != 2 {
+		t.Fatalf("merged locations = %d, want 2 (nil Function collided with Function{ID:0})", len(merged.Location))
+	}
+	if len(merged.Sample) != 2 {
+		t.Fatalf("merged samples = %d, want 2", len(merged.Sample))
+	}
+}

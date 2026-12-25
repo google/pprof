@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -325,15 +324,26 @@ func (l *Location) key() locationKey {
 		key.addr -= l.Mapping.Start
 		key.mappingID = l.Mapping.ID
 	}
-	lines := make([]string, len(l.Line)*3)
-	for i, line := range l.Line {
-		if line.Function != nil {
-			lines[i*3] = strconv.FormatUint(line.Function.ID, 16)
+	if len(l.Line) > 0 {
+		var buf strings.Builder
+		buf.Grow(len(l.Line) * 8)
+		var num [binary.MaxVarintLen64]byte
+		for _, line := range l.Line {
+			// mapLocation calls mapLine/mapFunction before key(), so every non-nil
+			// Function has remapped ID >= 1 (0 is reserved in CheckValid).
+			var fnID uint64
+			if line.Function != nil {
+				fnID = line.Function.ID
+			}
+			n := binary.PutUvarint(num[:], fnID)
+			buf.Write(num[:n])
+			n = binary.PutUvarint(num[:], uint64(line.Line))
+			buf.Write(num[:n])
+			n = binary.PutUvarint(num[:], uint64(line.Column))
+			buf.Write(num[:n])
 		}
-		lines[i*3+1] = strconv.FormatInt(line.Line, 16)
-		lines[i*3+2] = strconv.FormatInt(line.Column, 16)
+		key.lines = buf.String()
 	}
-	key.lines = strings.Join(lines, "|")
 	return key
 }
 
