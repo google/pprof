@@ -1140,3 +1140,73 @@ func TestToolPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestSymbolsLeadingUnderscore checks that a Mach-O function can be selected
+// by its name in the profile: nm prints it with a leading underscore. In other
+// object file formats a leading underscore is part of the function name.
+func TestSymbolsLeadingUnderscore(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("uses a shell script as nm")
+	}
+	dir := t.TempDir()
+	nm := "#!/bin/sh\n" +
+		"echo '0000000100000f50 T _main'\n" +
+		"echo '0000000100000f60 T __ZN3foo3barEv'\n" +
+		"echo '0000000100000f70 T _exit'\n" +
+		"echo '0000000100000f80 T __exit'\n" +
+		"echo '0000000100000f90 T _other'\n"
+	// addr2line is never run, but has to exist for Open to return a
+	// fileAddr2Line.
+	for name, script := range map[string]string{"nm": nm, "addr2line": "#!/bin/sh\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fast, full := &Binutils{}, &Binutils{}
+	fast.SetFastSymbolization(true)
+	fast.SetTools("nm:" + dir)
+	full.SetTools("nm:" + dir + ",addr2line:" + dir)
+
+	for _, tc := range []struct {
+		file   string
+		start  uint64
+		regexp string
+		want   []string
+	}{
+		{"exe_mac_64", 0x100000000, `^main$`, []string{"main"}},
+		{"exe_mac_64", 0x100000000, `^_main$`, []string{"_main"}},
+		{"exe_mac_64", 0x100000000, `main`, []string{"_main"}},
+		{"exe_mac_64", 0x100000000, `^ain$`, nil},
+		{"exe_mac_64", 0x100000000, `^foo::bar$`, []string{"foo::bar"}},
+		{"exe_mac_64", 0x100000000, `^exit$`, []string{"exit"}},
+		{"exe_mac_64", 0x100000000, `^_exit$`, []string{"_exit"}},
+		{"exe_mac_64", 0x100000000, `^__exit$`, []string{"__exit"}},
+		{"exe_linux_64", 0x400000, `^main$`, nil},
+		{"exe_linux_64", 0x400000, `^_main$`, []string{"_main"}},
+		{"exe_linux_64", 0x400000, `^foo::bar$`, nil},
+	} {
+		for _, bu := range []*Binutils{fast, full} {
+			t.Run(tc.file+"/"+tc.regexp, func(t *testing.T) {
+				f, err := bu.Open(filepath.Join("testdata", tc.file), tc.start, math.MaxUint64, 0, "")
+				if err != nil {
+					t.Fatalf("Open: %v", err)
+				}
+				defer f.Close()
+				if _, isFast := f.(*fileNM); isFast != (bu == fast) {
+					t.Fatalf("Open returned %T", f)
+				}
+				syms, err := f.Symbols(regexp.MustCompile(tc.regexp), 0)
+				if err != nil {
+					t.Fatalf("Symbols: %v", err)
+				}
+				var got []string
+				for _, s := range syms {
+					got = append(got, s.Name...)
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("Symbols(%s) = %q, want %q", tc.regexp, got, tc.want)
+				}
+			})
+		}
+	}
+}
