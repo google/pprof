@@ -701,6 +701,30 @@ func TestObjdumpVersionChecks(t *testing.T) {
 			want: false,
 		},
 		{
+			desc: "Valid LLVM version string with usable version",
+			os:   "windows",
+			ver:  "LLVM (http://llvm.org/):\n  LLVM version 23.1.8\n  Optimized build.",
+			want: true,
+		},
+		{
+			desc: "Valid LLVM version string with minimum usable version",
+			os:   "windows",
+			ver:  "LLVM (http://llvm.org/):\nLLVM version 8.0.0\n\nOptimized build.",
+			want: true,
+		},
+		{
+			desc: "Valid LLVM version string with unusable version",
+			os:   "windows",
+			ver:  "LLVM (http://llvm.org/):\nLLVM version 7.0.1\n\nOptimized build.",
+			want: false,
+		},
+		{
+			desc: "Invalid LLVM version string with usable version",
+			os:   "windows",
+			ver:  "LLVM (http://llvm.org/):\nLLVM versions 9.0.1\n\nOptimized build.",
+			want: false,
+		},
+		{
 			desc: "Valid LLVM objdump version string with trunk",
 			os:   runtime.GOOS,
 			ver:  "LLVM (http://llvm.org/):\nLLVM version custom-trunk 124ffeb592a00bfe\nOptimized build.",
