@@ -520,9 +520,11 @@ func benchmarkURL(b *testing.B, path string, needDot bool, wantContent string) {
 	if !bytes.Contains(data, []byte(wantContent)) {
 		b.Fatalf("GET %s: response (%d bytes) missing expected marker %q", path, len(data), wantContent)
 	}
+	if testing.Verbose() {
+		b.Logf("%-12s : %10d bytes", path, len(data))
+	}
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		res, err := http.Get(url)
 		if err != nil {
 			b.Fatal(err)
@@ -534,9 +536,6 @@ func benchmarkURL(b *testing.B, path string, needDot bool, wantContent string) {
 		}
 		if res.StatusCode != http.StatusOK || len(data) == 0 {
 			b.Fatalf("GET %s: status=%d, body=%d bytes", path, res.StatusCode, len(data))
-		}
-		if i == 0 && testing.Verbose() {
-			b.Logf("%-12s : %10d bytes", path, len(data))
 		}
 	}
 }
