@@ -19,6 +19,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/google/pprof/internal/dotwriter"
@@ -93,21 +94,32 @@ func ComposeDot(w io.Writer, g *Graph, a *DotAttributes, c *DotConfig) {
 		}
 	}
 
-	edges := EdgeMap{}
+	var edges edgeList
 
 	// Add nodes and nodelets to DOT builder.
 	for _, n := range g.Nodes {
 		builder.addNode(n, nodeIDMap[n], maxFlat)
 		hasNodelets[n] = builder.addNodelets(n, nodeIDMap[n])
 
-		// Collect all edges. Use a fake node to support multiple incoming edges.
+		// Collect all edges.
 		for _, e := range n.Out {
-			edges[&Node{}] = e
+			edges = append(edges, e)
 		}
 	}
 
+	// Order edges by their node IDs first, so that edges the frequency order
+	// below cannot tell apart, such as edges between nodes for the same
+	// functions in a call tree, come out the same on every run.
+	sort.Slice(edges, func(i, j int) bool {
+		if si, sj := nodeIDMap[edges[i].Src], nodeIDMap[edges[j].Src]; si != sj {
+			return si < sj
+		}
+		return nodeIDMap[edges[i].Dest] < nodeIDMap[edges[j].Dest]
+	})
+
 	// Add edges to DOT builder. Sort edges by frequency as a hint to the graph layout engine.
-	for _, e := range edges.Sort() {
+	sort.Stable(edges)
+	for _, e := range edges {
 		builder.addEdge(e, nodeIDMap[e.Src], nodeIDMap[e.Dest], hasNodelets[e.Src])
 	}
 }

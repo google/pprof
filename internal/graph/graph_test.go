@@ -15,6 +15,7 @@
 package graph
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 
@@ -415,6 +416,51 @@ func TestCreateNodes(t *testing.T) {
 	for _, node := range nodes {
 		if !wantNodeSet[node.Info] {
 			t.Errorf("unexpected node %v", node.Info)
+		}
+	}
+}
+
+// TestCallTreeDotIsDeterministic checks that a call tree and its DOT output are
+// stable across runs. In a call tree the same function can appear under
+// several parents, so nodes can share NodeInfo and edges can share the names
+// that the edge sorter uses as tie breakers.
+func TestCallTreeDotIsDeterministic(t *testing.T) {
+	var fns []*profile.Function
+	var locs []*profile.Location
+	for i, name := range []string{"main", "a", "b", "c", "d", "x", "leaf"} {
+		f := &profile.Function{ID: uint64(i + 1), Name: name}
+		fns = append(fns, f)
+		locs = append(locs, &profile.Location{ID: uint64(i + 1), Line: []profile.Line{{Function: f}}})
+	}
+	prof := &profile.Profile{
+		SampleType: []*profile.ValueType{{Type: "samples", Unit: "count"}},
+		Function:   fns,
+		Location:   locs,
+	}
+	// main -> {a,b,c,d} -> x -> leaf, all with the same weight.
+	for _, mid := range locs[1:5] {
+		prof.Sample = append(prof.Sample, &profile.Sample{
+			Location: []*profile.Location{locs[6], locs[5], mid, locs[0]},
+			Value:    []int64{1},
+		})
+	}
+
+	render := func() string {
+		g := New(prof, &Options{
+			SampleValue: func(v []int64) int64 { return v[0] },
+			CallTree:    true,
+		})
+		g.Nodes.Sort(FlatNameOrder)
+		var buf bytes.Buffer
+		a, c := baseAttrsAndConfig()
+		ComposeDot(&buf, g, a, c)
+		return buf.String()
+	}
+
+	want := render()
+	for i := 0; i < 50; i++ {
+		if got := render(); got != want {
+			t.Fatalf("call tree DOT output changed between runs on iteration %d", i)
 		}
 	}
 }

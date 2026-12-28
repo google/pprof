@@ -415,6 +415,11 @@ type nodePair struct {
 
 func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 	parentNodeMap := make(map[*Node]NodeMap, len(prof.Sample))
+	// Keep nodes in the order samples first reach them. In a call tree the same
+	// location can appear under different parents, so NodeInfo cannot be used to
+	// order the nodes afterwards; iterating parentNodeMap is not deterministic.
+	nodes := make(Nodes, 0, len(prof.Location))
+	added := make(NodePtrSet)
 	for _, sample := range prof.Sample {
 		var w, dw int64
 		w = o.SampleValue(sample.Value)
@@ -443,6 +448,10 @@ func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 				if n == nil {
 					continue
 				}
+				if !added[n] {
+					added[n] = true
+					nodes = append(nodes, n)
+				}
 				n.addSample(dw, w, labels, sample.NumLabel, sample.NumUnit, o.FormatTag, false)
 				if parent != nil {
 					parent.AddToEdgeDiv(n, dw, w, false, lidx != len(lines)-1)
@@ -455,10 +464,6 @@ func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 		}
 	}
 
-	nodes := make(Nodes, 0, len(prof.Location))
-	for _, nm := range parentNodeMap {
-		nodes = append(nodes, nm.nodes()...)
-	}
 	return selectNodesForGraph(nodes, o.DropNegative)
 }
 
