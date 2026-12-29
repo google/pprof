@@ -239,8 +239,8 @@ func isLLVMObjdump(output string) bool {
 	if err != nil {
 		return false
 	}
-	if runtime.GOOS == "linux" && verMajor >= 8 {
-		// Ensure LLVM objdump is at least version 8.0 on Linux.
+	if (runtime.GOOS == "linux" || runtime.GOOS == "windows") && verMajor >= 8 {
+		// Ensure LLVM objdump is at least version 8.0 on Linux and Windows.
 		// Some flags, like --demangle, and double dashes for options are
 		// not supported by previous versions.
 		return true
