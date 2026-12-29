@@ -48,7 +48,6 @@ func findSymbols(syms []byte, file, prefix string, r *regexp.Regexp, address uin
 
 	for {
 		symAddr, name, err := nextSymbol(buf)
-		name = strings.TrimPrefix(name, prefix)
 		if err == io.EOF {
 			// Done. If there was an unfinished group, append it.
 			if len(names) != 0 {
@@ -65,6 +64,7 @@ func findSymbols(syms []byte, file, prefix string, r *regexp.Regexp, address uin
 			// There was some kind of serious error reading nm's output.
 			return nil, err
 		}
+		name = strings.TrimPrefix(name, prefix)
 
 		// If this symbol is at the same address as the current group, add it to the group.
 		if symAddr == start {
