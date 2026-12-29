@@ -390,9 +390,9 @@ func (b *binrep) openMachOCommon(name string, of *macho.File, start, limit, offs
 	base := start - textSegment.Addr
 
 	if b.fast || (!b.addr2lineFound && !b.llvmSymbolizerFound) {
-		return &fileNM{file: file{b: b, name: name, base: base}}, nil
+		return &fileNM{file: file{b: b, name: name, base: base, machO: true}}, nil
 	}
-	return &fileAddr2Line{file: file{b: b, name: name, base: base}}, nil
+	return &fileAddr2Line{file: file{b: b, name: name, base: base, machO: true}}, nil
 }
 
 func (b *binrep) openFatMachO(name string, start, limit, offset uint64) (plugin.ObjFile, error) {
@@ -603,6 +603,9 @@ type file struct {
 	isData   bool
 	// Mapping information. Relevant only for ELF files, nil otherwise.
 	m *elfMapping
+	// Whether this is a Mach-O file, where symbol names have a leading
+	// underscore that is not part of the function name.
+	machO bool
 }
 
 // initBase initializes the relocation base for the file using the given address.
@@ -684,7 +687,15 @@ func (f *file) Symbols(r *regexp.Regexp, addr uint64) ([]*plugin.Sym, error) {
 		return nil, fmt.Errorf("%v: %v", cmd.Args, err)
 	}
 
-	return findSymbols(out, f.name, r, addr)
+	syms, err := findSymbols(out, f.name, "", r, addr)
+	if err == nil && len(syms) == 0 && f.machO {
+		// nm prints Mach-O names with a leading underscore (_main,
+		// __ZN3foo3barEv), which profiles don't have. Match without it, but
+		// only if nothing matched as printed: _exit is the printed name of
+		// exit, and must not select __exit, the printed name of _exit.
+		return findSymbols(out, f.name, "_", r, addr)
+	}
+	return syms, err
 }
 
 // fileNM implements the binutils.ObjFile interface, using 'nm' to map

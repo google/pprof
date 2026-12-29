@@ -33,9 +33,10 @@ var (
 	objdumpOutputFunctionLLVM = regexp.MustCompile(`^([[:xdigit:]]+)?\s?(.*):`)
 )
 
-func findSymbols(syms []byte, file string, r *regexp.Regexp, address uint64) ([]*plugin.Sym, error) {
+func findSymbols(syms []byte, file, prefix string, r *regexp.Regexp, address uint64) ([]*plugin.Sym, error) {
 	// Collect all symbols from the nm output, grouping names mapped to
-	// the same address into a single symbol.
+	// the same address into a single symbol. The prefix is removed from
+	// the names that start with it.
 
 	// The symbols to return.
 	var symbols []*plugin.Sym
@@ -63,6 +64,7 @@ func findSymbols(syms []byte, file string, r *regexp.Regexp, address uint64) ([]
 			// There was some kind of serious error reading nm's output.
 			return nil, err
 		}
+		name = strings.TrimPrefix(name, prefix)
 
 		// If this symbol is at the same address as the current group, add it to the group.
 		if symAddr == start {
