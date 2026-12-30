@@ -536,3 +536,22 @@ func TestDocURLMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeDoesNotShareValueTypes(t *testing.T) {
+	src := &Profile{
+		SampleType: []*ValueType{{Type: "samples", Unit: "count"}},
+		PeriodType: &ValueType{Type: "cpu", Unit: "nanoseconds"},
+	}
+	merged, err := Merge([]*Profile{src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged.SampleType[0].Unit = "changed"
+	merged.PeriodType.Unit = "changed"
+	if got := src.SampleType[0].Unit; got != "count" {
+		t.Errorf("source sample type unit = %q, want %q", got, "count")
+	}
+	if got := src.PeriodType.Unit; got != "nanoseconds" {
+		t.Errorf("source period type unit = %q, want %q", got, "nanoseconds")
+	}
+}
