@@ -342,6 +342,7 @@ func newGraph(prof *profile.Profile, o *Options) (*Graph, map[uint64]Nodes) {
 	nodes, locationMap := CreateNodes(prof, o)
 	seenNode := make(map[*Node]bool)
 	seenEdge := make(map[nodePair]bool)
+	var numTags []numericTag // Reused across samples
 	for _, sample := range prof.Sample {
 		var w, dw int64
 		w = o.SampleValue(sample.Value)
@@ -358,6 +359,7 @@ func newGraph(prof *profile.Profile, o *Options) (*Graph, map[uint64]Nodes) {
 		residual := false
 
 		labels := joinLabels(sample)
+		numTags = appendNumericTags(numTags[:0], sample, o.FormatTag)
 		// Group the sample frames, based on a global map.
 		for i := len(sample.Location) - 1; i >= 0; i-- {
 			l := sample.Location[i]
@@ -371,7 +373,7 @@ func newGraph(prof *profile.Profile, o *Options) (*Graph, map[uint64]Nodes) {
 				// Add cum weight to all nodes in stack, avoiding double counting.
 				if _, ok := seenNode[n]; !ok {
 					seenNode[n] = true
-					n.addSample(dw, w, labels, sample.NumLabel, sample.NumUnit, o.FormatTag, false)
+					n.addSample(dw, w, labels, numTags, false)
 				}
 				// Update edge weights for all edges in stack, avoiding double counting.
 				if _, ok := seenEdge[nodePair{n, parent}]; !ok && parent != nil && n != parent {
@@ -384,7 +386,7 @@ func newGraph(prof *profile.Profile, o *Options) (*Graph, map[uint64]Nodes) {
 		}
 		if parent != nil && !residual {
 			// Add flat weight to leaf node.
-			parent.addSample(dw, w, labels, sample.NumLabel, sample.NumUnit, o.FormatTag, true)
+			parent.addSample(dw, w, labels, numTags, true)
 		}
 	}
 
@@ -415,6 +417,7 @@ type nodePair struct {
 
 func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 	parentNodeMap := make(map[*Node]NodeMap, len(prof.Sample))
+	var numTags []numericTag // Reused across samples
 	for _, sample := range prof.Sample {
 		var w, dw int64
 		w = o.SampleValue(sample.Value)
@@ -426,6 +429,7 @@ func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 		}
 		var parent *Node
 		labels := joinLabels(sample)
+		numTags = appendNumericTags(numTags[:0], sample, o.FormatTag)
 		// Group the sample frames, based on a per-node map.
 		for i := len(sample.Location) - 1; i >= 0; i-- {
 			l := sample.Location[i]
@@ -443,7 +447,7 @@ func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 				if n == nil {
 					continue
 				}
-				n.addSample(dw, w, labels, sample.NumLabel, sample.NumUnit, o.FormatTag, false)
+				n.addSample(dw, w, labels, numTags, false)
 				if parent != nil {
 					parent.AddToEdgeDiv(n, dw, w, false, lidx != len(lines)-1)
 				}
@@ -451,7 +455,7 @@ func newTree(prof *profile.Profile, o *Options) (g *Graph) {
 			}
 		}
 		if parent != nil {
-			parent.addSample(dw, w, labels, sample.NumLabel, sample.NumUnit, o.FormatTag, true)
+			parent.addSample(dw, w, labels, numTags, true)
 		}
 	}
 
@@ -654,7 +658,32 @@ func (ns Nodes) Sum() (flat int64, cum int64) {
 	return
 }
 
-func (n *Node) addSample(dw, w int64, labels string, numLabel map[string][]int64, numUnit map[string][]string, format func(int64, string) string, flat bool) {
+// numericTag is a numeric label value of a sample, with its formatted name.
+type numericTag struct {
+	name, unit string
+	value      int64
+}
+
+// appendNumericTags appends the numeric tags of sample s to tags. Formatting a
+// tag is costly, so callers do it once per sample rather than once per node.
+func appendNumericTags(tags []numericTag, s *profile.Sample, format func(int64, string) string) []numericTag {
+	if format == nil {
+		format = defaultLabelFormat
+	}
+	for k, nvals := range s.NumLabel {
+		units := s.NumUnit[k]
+		for i, v := range nvals {
+			unit := k
+			if len(units) > 0 {
+				unit = units[i]
+			}
+			tags = append(tags, numericTag{format(v, unit), unit, v})
+		}
+	}
+	return tags
+}
+
+func (n *Node) addSample(dw, w int64, labels string, numTags []numericTag, flat bool) {
 	// Update sample value
 	if flat {
 		n.FlatDiv += dw
@@ -682,25 +711,14 @@ func (n *Node) addSample(dw, w int64, labels string, numLabel map[string][]int64
 		n.NumericTags[labels] = numericTags
 	}
 	// Add numeric tags
-	if format == nil {
-		format = defaultLabelFormat
-	}
-	for k, nvals := range numLabel {
-		units := numUnit[k]
-		for i, v := range nvals {
-			var t *Tag
-			if len(units) > 0 {
-				t = numericTags.findOrAddTag(format(v, units[i]), units[i], v)
-			} else {
-				t = numericTags.findOrAddTag(format(v, k), k, v)
-			}
-			if flat {
-				t.FlatDiv += dw
-				t.Flat += w
-			} else {
-				t.CumDiv += dw
-				t.Cum += w
-			}
+	for _, nt := range numTags {
+		t := numericTags.findOrAddTag(nt.name, nt.unit, nt.value)
+		if flat {
+			t.FlatDiv += dw
+			t.Flat += w
+		} else {
+			t.CumDiv += dw
+			t.Cum += w
 		}
 	}
 }
