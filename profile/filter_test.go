@@ -283,6 +283,16 @@ func TestFilterSamplesByName(t *testing.T) {
 			},
 		},
 		{
+			name:    "show matches mapping of locations with empty lines",
+			profile: emptyLinesProfile,
+			show:    regexp.MustCompile("map1"),
+			wantFm:  true,
+			wantSm:  true,
+			wantSampleFuncs: []string{
+				": 2",
+			},
+		},
+		{
 			name:    "show matches inline functions",
 			profile: inlinesProfile,
 			show:    regexp.MustCompile("fun[03]"),
@@ -302,6 +312,14 @@ func TestFilterSamplesByName(t *testing.T) {
 				"fun0 fun1 fun2 fun3: 1",
 				"fun4 fun5 fun6: 2",
 			},
+		},
+		{
+			name:    "show on a mapping does not revive locations that hide removed",
+			profile: noInlinesProfile,
+			hide:    regexp.MustCompile("fun10"),
+			show:    regexp.MustCompile("map1"),
+			wantFm:  true,
+			wantHm:  true,
 		},
 		// Hide
 		{
