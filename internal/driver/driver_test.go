@@ -1154,6 +1154,42 @@ func TestTagFilter(t *testing.T) {
 			map[string][]string{"key1": {"tag1"}},
 			false,
 		},
+		{
+			"value exceeding int64 range falls back to regexp",
+			"trace_id=18446744073709551615",
+			map[string][]string{"trace_id": {"18446744073709551615"}},
+			true,
+		},
+		{
+			"value exceeding int64 range does not match different label",
+			"trace_id=18446744073709551615",
+			map[string][]string{"trace_id": {"18446744073709551614"}},
+			false,
+		},
+		{
+			"negative value below MinInt64 falls back to regexp",
+			"id=-9223372036854775809",
+			map[string][]string{"id": {"-9223372036854775809"}},
+			true,
+		},
+		{
+			"non-range regexp containing digits exceeding int64",
+			"job=batch-20261231235959123456789-us",
+			map[string][]string{"job": {"batch-20261231235959123456789-us"}},
+			true,
+		},
+		{
+			"range upper bound exceeding int64 falls back to regexp",
+			"id=1:18446744073709551615",
+			map[string][]string{"id": {"1:18446744073709551615"}},
+			true,
+		},
+		{
+			"comma-separated regexps with value exceeding int64",
+			"id=alpha,18446744073709551615",
+			map[string][]string{"id": {"18446744073709551615"}},
+			true,
+		},
 	}
 	for _, test := range tagFilterTests {
 		t.Run(test.desc, func(t *testing.T) {
