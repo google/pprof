@@ -134,7 +134,7 @@ jobs:
           go-version: ${{ matrix.go }}
 
       - name: Fetch Windows dependency
-        uses: crazy-max/ghaction-chocolatey@dfdcf5bba9c0a16358a21c13a06ec5c89024b3ac # v4.1.0
+        uses: crazy-max/ghaction-chocolatey@643cbda1037b5d642c6a9e3929b929dbf6a859eb # v4.2.0
         with:
           args: install --stop-on-first-failure graphviz llvm
 
